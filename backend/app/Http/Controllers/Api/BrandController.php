@@ -1,0 +1,113 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Http\Traits\ApiResponse;
+use App\Models\Brand;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+
+class BrandController extends Controller
+{
+    use ApiResponse;
+
+    /**
+     * GET /api/brands
+     * Tham số: page, per_page, q (tìm theo tên)
+     */
+    public function index(Request $request): JsonResponse
+    {
+        $query = Brand::query()->where('is_active', 1)->withCount('products');
+
+        if ($request->filled('q')) {
+            $query->where('name', 'like', '%' . $request->query('q') . '%');
+        }
+
+        $brands = $query->orderBy('name')
+            ->paginate($this->perPage($request))
+            ->withQueryString();
+
+        return $this->paginated($brands, 'Lấy danh sách thương hiệu thành công');
+    }
+
+    /** GET /api/brands/{id} */
+    public function showById(int $id): JsonResponse
+    {
+        $brand = Brand::where('is_active', 1)->withCount('products')->find($id);
+
+        return $brand
+            ? $this->success($brand, 'Lấy chi tiết thương hiệu thành công')
+            : $this->notFound('Không tìm thấy thương hiệu có id = ' . $id);
+    }
+
+    /** GET /api/brands/slug/{slug} */
+    public function showBySlug(string $slug): JsonResponse
+    {
+        $brand = Brand::where('is_active', 1)->withCount('products')
+            ->where('slug', $slug)->first();
+
+        return $brand
+            ? $this->success($brand, 'Lấy chi tiết thương hiệu thành công')
+            : $this->notFound('Không tìm thấy thương hiệu có slug = ' . $slug);
+    }
+
+    /** POST /api/brands */
+    public function store(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'slug' => ['nullable', 'string', 'max:255', 'unique:brands,slug'],
+            'logo' => ['nullable', 'string', 'max:255'],
+            'description' => ['nullable', 'string'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+
+        $validated['slug'] = $validated['slug'] ?? Str::slug($validated['name']);
+        $validated['is_active'] = $validated['is_active'] ?? true;
+
+        $brand = Brand::create($validated);
+
+        return $this->success($brand, 'Thêm thương hiệu thành công', 201);
+    }
+
+    /** PUT/PATCH /api/brands/{id} */
+    public function update(Request $request, int $id): JsonResponse
+    {
+        $brand = Brand::find($id);
+        if (!$brand) {
+            return $this->notFound('Không tìm thấy thương hiệu có id = ' . $id);
+        }
+
+        $validated = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:255'],
+            'slug' => ['sometimes', 'nullable', 'string', 'max:255', Rule::unique('brands', 'slug')->ignore($brand->id)],
+            'logo' => ['nullable', 'string', 'max:255'],
+            'description' => ['nullable', 'string'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+
+        if (array_key_exists('name', $validated) && empty($validated['slug'])) {
+            $validated['slug'] = Str::slug($validated['name']);
+        }
+
+        $brand->update($validated);
+
+        return $this->success($brand->fresh(), 'Cập nhật thương hiệu thành công');
+    }
+
+    /** DELETE /api/brands/{id} */
+    public function destroy(int $id): JsonResponse
+    {
+        $brand = Brand::find($id);
+        if (!$brand) {
+            return $this->notFound('Không tìm thấy thương hiệu có id = ' . $id);
+        }
+
+        $brand->delete();
+
+        return $this->success(null, 'Xóa thương hiệu thành công');
+    }
+}
